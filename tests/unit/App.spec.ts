@@ -74,6 +74,60 @@ describe('euro-office-desktop', () => {
 
     expect(JSON.parse(execCommand.mock.calls[0][1])).not.toHaveProperty('email')
   })
+
+  describe('server icon', () => {
+    const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    let link: HTMLLinkElement
+
+    beforeEach(() => {
+      link = document.createElement('link')
+      link.rel = 'icon'
+      link.href = '/themes/opencloud/assets/favicon.svg'
+      document.head.appendChild(link)
+    })
+
+    afterEach(() => {
+      link.remove()
+      vi.unstubAllGlobals()
+    })
+
+    const stubFetch = (body: string, type: string, ok = true) =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({ ok, blob: async () => new Blob([body], { type }) }))
+      )
+
+    it('announces again with the favicon as a data URI', async () => {
+      stubFetch(SVG, 'image/svg+xml; charset=utf-8')
+      userStore.user = { displayName: 'Alice' } as User
+
+      setup()
+      await vi.waitFor(() => expect(execCommand).toHaveBeenCalledTimes(2))
+
+      const payload = JSON.parse(execCommand.mock.calls[1][1])
+      expect(payload).toMatchObject({ displayName: 'Alice', provider: 'opencloud' })
+      expect(payload.icon).toBe('data:image/svg+xml;base64,' + btoa(SVG))
+    })
+
+    it('sends no icon for other types, errors or large files', async () => {
+      for (const [body, type, ok] of [
+        ['<html/>', 'text/html', true],
+        [SVG, 'image/svg+xml', false],
+        ['x'.repeat(50 * 1024), 'image/png', true]
+      ] as const) {
+        execCommand.mockClear()
+        window.__ocEuroOfficeDesktopAnnounced = undefined
+        stubFetch(body, type, ok)
+        userStore.user = { displayName: 'Alice' } as User
+
+        setup()
+        await nextTicks()
+        await nextTicks()
+
+        expect(execCommand).toHaveBeenCalledTimes(1)
+      }
+    })
+  })
 })
 
 const nextTicks = () => new Promise((resolve) => setTimeout(resolve, 0))
